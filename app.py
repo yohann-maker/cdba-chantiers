@@ -1059,7 +1059,8 @@ async def login_page(request: Request):
 async def login(request: Request, username: str = Form(...), password: str = Form(...)):
     username = username.lower().strip()
     user = USERS.get(username)
-    if not user or user["password"] != password:
+    # Tolérant aux claviers de téléphone : majuscule auto et espace ajouté ignorés
+    if not user or user["password"].strip().lower() != password.strip().lower():
         return templates.TemplateResponse("login.html", {
             "request": request,
             "error": "Identifiant ou mot de passe incorrect"
