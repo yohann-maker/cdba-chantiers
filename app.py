@@ -796,8 +796,12 @@ def _fetch_opp_details(client, opp_id):
     return address, ville, cp, prenom, mobile
 
 
-def sync_from_sellsy():
-    """Synchronise les opportunités chantier depuis Sellsy avec lignes de devis et fichiers."""
+def sync_from_sellsy(force_ids=None):
+    """Synchronise les opportunités chantier depuis Sellsy avec lignes de devis et fichiers.
+
+    force_ids : opps à importer même si leur étape Sellsy n'est pas encore
+    « chantier » (fiche manuelle urgente, sans toucher à l'étape : c'est Gina qui la passe)."""
+    force_ids = {str(i) for i in (force_ids or [])}
     client = get_sellsy_client()
     if not client:
         return {"error": "Sellsy non configuré"}
@@ -814,11 +818,10 @@ def sync_from_sellsy():
 
     for opp in opps:
         step_label = opp.get("stepLabel", opp.get("step_label", ""))
-        if step_label not in ETAPES_CHANTIER:
-            continue
-
         opp_id = str(opp.get("id", opp.get("ident", "")))
         if not opp_id:
+            continue
+        if step_label not in ETAPES_CHANTIER and opp_id not in force_ids:
             continue
 
         # Si déjà dans notre base, on met à jour les infos Sellsy mais on garde les données saisies
@@ -2352,6 +2355,19 @@ ETAPES_LABELS = {
     "a_programmer": "À programmer",
     "termine": "Terminé",
 }
+
+
+@app.post("/api/chantiers/{chantier_id}/import")
+async def api_import_chantier(request: Request, chantier_id: str):
+    """Crée la fiche d'une opp Sellsy tout de suite, sans attendre son passage en étape chantier."""
+    _check_api_key(request)
+    result = sync_from_sellsy(force_ids=[chantier_id])
+    ch = load_chantiers().get(chantier_id)
+    if not ch:
+        raise HTTPException(404, f"Opp {chantier_id} introuvable dans Sellsy ({result})")
+    return JSONResponse({**result, "id": chantier_id,
+                         "fiche_url": f"{APP_BASE_URL}/fiche/{chantier_id}?t={fiche_token(chantier_id)}&ref=cdba",
+                         "nb_fichiers": len(ch.get("sellsy_files", []))})
 
 
 @app.post("/api/chantiers/{chantier_id}/etape")
